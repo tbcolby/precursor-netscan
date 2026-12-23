@@ -5,7 +5,7 @@
 
 use crate::check::{parse_target, Event, Plan, PortResult, Status, Target, CONNECT_TIMEOUT, GAP};
 use crate::ip::{classify, parse_cidr, subnet_calc, AddrKind, SubnetInfo};
-use crate::ports::{parse_ports, service_name, PORTS};
+use crate::ports::{parse_ports, service_name, PortEntry, PORTS};
 use precursor_appkit_core::keys::Key;
 use precursor_appkit_core::layout::ListState;
 use precursor_appkit_core::text::TextField;
@@ -14,6 +14,8 @@ use std::net::Ipv4Addr;
 pub const HOME_ITEMS: [&str; 3] = ["Check TCP ports on a host", "Subnet calculator", "Port reference"];
 /// Filled in by F1 on the ports screen.
 pub const COMMON_PORTS: &str = "22,80,443";
+/// What Enter works out when the subnet field is empty.
+pub const EXAMPLE_SUBNET: &str = "192.168.1.77/26";
 pub const MAX_HOST: usize = 63;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +55,8 @@ pub struct NetApp {
     pub subnet: TextField,
     pub subnet_info: Option<(SubnetInfo, bool)>,
     pub port_list: ListState,
+    /// Digits or letters typed to narrow the port list.
+    pub port_find: TextField,
     /// Rows the shell can show in a list (set while drawing).
     pub rows: usize,
 }
@@ -78,6 +82,7 @@ impl NetApp {
             subnet: TextField::with_max(18),
             subnet_info: None,
             port_list: ListState::default(),
+            port_find: TextField::with_max(12),
             rows: 8,
         }
     }
@@ -108,6 +113,7 @@ impl NetApp {
                     1 => Screen::SubnetInput,
                     _ => {
                         self.port_list = ListState::default();
+                        self.port_find.clear();
                         Screen::PortRef
                     }
                 };
@@ -252,14 +258,19 @@ impl NetApp {
                     self.error = None;
                 }
             }
-            Key::Enter => match parse_cidr(self.subnet.as_str()) {
-                Some((ip, prefix, defaulted)) => {
-                    self.subnet_info = Some((subnet_calc(ip, prefix), defaulted));
-                    self.error = None;
-                    self.screen = Screen::SubnetResult;
+            Key::Enter => {
+                if self.subnet.is_empty() {
+                    self.subnet.set(EXAMPLE_SUBNET);
                 }
-                None => self.error = Some("Use a.b.c.d or a.b.c.d/n (n = 0 to 32)".into()),
-            },
+                match parse_cidr(self.subnet.as_str()) {
+                    Some((ip, prefix, defaulted)) => {
+                        self.subnet_info = Some((subnet_calc(ip, prefix), defaulted));
+                        self.error = None;
+                        self.screen = Screen::SubnetResult;
+                    }
+                    None => self.error = Some("Use a.b.c.d or a.b.c.d/n (n = 0 to 32)".into()),
+                }
+            }
             Key::Left => self.subnet.left(),
             Key::Right => self.subnet.right(),
             Key::F(3) => {
@@ -277,20 +288,45 @@ impl NetApp {
     }
 
     fn key_subnet_result(&mut self, key: Key) -> Action {
-        if matches!(key, Key::F(4) | Key::Backspace | Key::Left | Key::Enter) {
-            self.screen = Screen::SubnetInput;
+        match (key, &self.subnet_info) {
+            (Key::F(4) | Key::Backspace | Key::Enter, _) => self.screen = Screen::SubnetInput,
+            // Move the line between network and host.
+            (Key::Left | Key::Right, Some((i, _))) => {
+                let prefix = if key == Key::Left { i.prefix.saturating_sub(1) } else { (i.prefix + 1).min(32) };
+                if prefix != i.prefix {
+                    self.subnet.set(&format!("{}/{prefix}", i.address));
+                    self.subnet_info = Some((subnet_calc(i.address, prefix), false));
+                }
+            }
+            _ => {}
         }
         Action::Stay
     }
 
     fn key_portref(&mut self, key: Key) -> Action {
+        let n = self.ports_found().len();
         match key {
+            Key::Up => self.port_list.step(-1, n, self.rows),
+            Key::Down => self.port_list.step(1, n, self.rows),
+            Key::Char(c) if c.is_ascii_alphanumeric() => {
+                self.port_find.insert(c);
+                self.port_list = ListState::default();
+            }
+            Key::Backspace if !self.port_find.is_empty() => {
+                self.port_find.backspace();
+                self.port_list = ListState::default();
+            }
             Key::F(4) | Key::Backspace | Key::Left => self.screen = Screen::Home,
-            Key::Up => self.port_list.step(-1, PORTS.len(), self.rows),
-            Key::Down => self.port_list.step(1, PORTS.len(), self.rows),
             _ => {}
         }
         Action::Stay
+    }
+
+    /// The ports in the reference whose number starts with what was typed, or whose
+    /// service contains it.
+    pub fn ports_found(&self) -> Vec<&'static PortEntry> {
+        let find = self.port_find.as_str().to_ascii_lowercase();
+        PORTS.iter().filter(|p| p.port.to_string().starts_with(&find) || p.service.to_ascii_lowercase().contains(&find)).collect()
     }
 
     /// Progress from the worker. Ignored unless a check is running.
@@ -383,9 +419,6 @@ impl NetApp {
 
     /// How many ports were planned but not tried (after a cancel).
     pub fn not_tried(&self) -> usize { self.plan.as_ref().map(|p| p.ports.len().saturating_sub(self.results.len())).unwrap_or(0) }
-
-    /// Port-reference rows.
-    pub fn port_labels() -> Vec<String> { PORTS.iter().map(|p| format!("{:<5} {:<7} {}", p.port, p.protocol, p.service)).collect() }
 
     /// Lines for the subnet result.
     pub fn subnet_lines(&self) -> Vec<String> {

@@ -1,6 +1,6 @@
 [package]
 name = "netscan"
-version = "0.2.0"
+version = "0.3.0"
 authors = ["Tyler Colby"]
 edition = "2021"
 description = "Net Check for Precursor: subnet calculator, port reference and rate-limited TCP connect checks (not a scanner)"

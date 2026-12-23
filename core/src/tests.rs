@@ -625,7 +625,7 @@ fn port_reference_scrolls_within_bounds() {
     }
     assert_eq!(app.port_list.selected, PORTS.len() - 1);
     assert_eq!(app.port_list.top, PORTS.len() - 10);
-    assert_eq!(NetApp::port_labels().len(), PORTS.len());
+    assert_eq!(app.ports_found().len(), PORTS.len());
 }
 
 #[test]
@@ -672,4 +672,50 @@ fn legend_explains_only_what_is_shown() {
     assert_eq!(a.legend(), "");
     a.results.push(PortResult { port: 80, status: Status::Closed });
     assert!(a.legend().starts_with("closed:") && !a.legend().contains("no reply"));
+}
+
+#[test]
+fn moving_the_prefix_recalculates() {
+    let mut app = NetApp::new();
+    app.screen = Screen::SubnetInput;
+    app.on_key(Key::Enter); // nothing typed: the example
+    let shown = |app: &NetApp| app.subnet_info.as_ref().map(|(i, d)| (i.prefix, i.network.to_string(), i.host_count, *d)).unwrap();
+    // Checked with Python's ipaddress: ip_network('192.168.1.77/26', strict=False).
+    assert_eq!(shown(&app), (26, "192.168.1.64".into(), 62, false));
+    app.on_key(Key::Left);
+    assert_eq!(shown(&app), (25, "192.168.1.0".into(), 126, false));
+    for _ in 0..40 {
+        app.on_key(Key::Right);
+    }
+    assert_eq!(shown(&app), (32, "192.168.1.77".into(), 1, false));
+    for _ in 0..40 {
+        app.on_key(Key::Left);
+    }
+    assert_eq!(shown(&app), (0, "0.0.0.0".into(), u32::MAX - 1, false));
+    app.on_key(Key::Backspace);
+    assert_eq!((app.screen, app.subnet.as_str()), (Screen::SubnetInput, "192.168.1.77/0"));
+}
+
+#[test]
+fn the_port_list_narrows_as_you_type() {
+    let mut app = NetApp::new();
+    app.screen = Screen::PortRef;
+    let ports = |app: &NetApp| app.ports_found().iter().map(|p| p.port).collect::<Vec<_>>();
+    app.on_key(Key::Down);
+    app.on_key(Key::Char('9'));
+    assert_eq!((ports(&app), app.port_list.selected), (vec![953, 993, 995, 9100], 0));
+    app.on_key(Key::Backspace);
+    for c in "http".chars() {
+        app.on_key(Key::Char(c));
+    }
+    assert_eq!(ports(&app), vec![80, 443, 8080, 8443]);
+    app.on_key(Key::Char('x'));
+    app.on_key(Key::Down);
+    assert!(ports(&app).is_empty());
+    for _ in 0..5 {
+        app.on_key(Key::Backspace);
+        assert_eq!(app.screen, Screen::PortRef);
+    }
+    app.on_key(Key::Backspace);
+    assert_eq!(app.screen, Screen::Home);
 }

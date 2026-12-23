@@ -2,7 +2,7 @@
 //! are in `netscan-core`; the worker thread is in `net.rs`.
 
 use crate::net::{Check, EV_DONE, EV_PORT, EV_RESOLVED, EV_RESOLVE_FAILED};
-use gam::menu::Point;
+use gam::menu::{PixelColor, Point};
 use gam::GlyphStyle;
 use netscan_core::app::{NetApp, HOME_ITEMS};
 use netscan_core::check::{Event, PortResult, Status};
@@ -114,7 +114,7 @@ impl App {
             View::Results => self.draw_results(),
             View::SubnetInput => self.draw_input(
                 "Subnet calculator",
-                "a.b.c.d/n (or just an address):",
+                "a.b.c.d/n, or press Enter for an example:",
                 &self.core.subnet.display_with_cursor('|'),
                 "⏎ calculate · F3 clear · Backspace back",
             ),
@@ -203,33 +203,79 @@ impl App {
         self.core.rows = self.screen.list(top, bottom, &labels, &self.core.results_list);
     }
 
+    /// The address as 32 bits, network in black and host in white, and what follows
+    /// from it.
     fn draw_subnet(&self) {
-        let top = self.screen.header("Subnet");
-        self.screen.footer("Backspace back");
-        let mut y = top;
+        let s = &self.screen;
+        let top = s.header("Subnet");
+        s.footer("←→ move the line · Backspace back");
+        let Some((info, _)) = &self.core.subnet_info else { return };
+        let addr = u32::from(info.address);
+        let (w, h) = (17, 19);
+        for byte in 0..4 {
+            let y = top + 6 + byte * (h + 5);
+            let octet = info.address.octets()[byte as usize];
+            s.text_in(Point::new(MARGIN, y + 1), Point::new(MARGIN + 36, y + h), GlyphStyle::Bold, &octet.to_string());
+            for bit in 0..8 {
+                let n = byte * 8 + bit;
+                let x = MARGIN + 44 + bit * w + if bit > 3 { 4 } else { 0 };
+                let one = addr >> (31 - n) & 1 == 1;
+                let (a, b) = (Point::new(x, y), Point::new(x + w - 3, y + h - 2));
+                let network = n < info.prefix as isize;
+                if network { s.fill(a, b, PixelColor::Dark) } else { s.frame(a, b, 1) }
+                // A one is a bar, a nought a ring, in the other colour.
+                let ink = if network { PixelColor::Light } else { PixelColor::Dark };
+                if one {
+                    s.fill(Point::new(x + 6, y + 4), Point::new(x + 8, y + h - 6), ink);
+                } else {
+                    s.fill(Point::new(x + 4, y + 5), Point::new(x + 10, y + h - 7), ink);
+                    s.fill(Point::new(x + 6, y + 7), Point::new(x + 8, y + h - 9), if network { PixelColor::Dark } else { PixelColor::Light });
+                }
+            }
+            let mask = info.mask.octets()[byte as usize];
+            s.text_in(Point::new(MARGIN + 196, y + 1), Point::new(MARGIN + 240, y + h), GlyphStyle::Small, &mask.to_string());
+        }
+        let y = top + 6 + 4 * (h + 5);
+        let key = Point::new(MARGIN + 240, top + 7);
+        s.text_in(key, Point::new(s.size().x - 4, key.y + 80), GlyphStyle::Small, &format!("{} bits of\nnetwork,\n{} of host", info.prefix, 32 - info.prefix));
+        let mut y = y + 6;
         for line in self.core.subnet_lines() {
-            y = self.text(y, GlyphStyle::Monospace, &line);
+            // Name and value each in their column: spaces are narrower than letters.
+            let (name, value) = line.split_at(line.len().min(10));
+            let (name, value) = if name.starts_with('/') { (line.as_str(), "") } else { (name.trim_end(), value) };
+            let h = s.line_height(GlyphStyle::Monospace);
+            let x = MARGIN + 84;
+            s.text_in(Point::new(MARGIN, y), Point::new(if value.is_empty() { s.size().x - 4 } else { x - 2 }, y + h), GlyphStyle::Monospace, name);
+            if !value.is_empty() {
+                s.text_in(Point::new(x, y), Point::new(s.size().x - 4, y + h), GlyphStyle::Monospace, value);
+            }
+            y += h + 2;
         }
     }
 
     fn draw_ports(&mut self) {
-        let top = self.screen.header("Ports");
-        let bottom = self.screen.footer("↑↓ scroll · Backspace back");
-        let h = self.screen.line_height(GlyphStyle::Monospace) + 2;
+        let found = self.core.ports_found();
+        let s = &self.screen;
+        let top = s.header(&if self.core.port_find.is_empty() { "Ports".to_string() } else { format!("Ports: {}", self.core.port_find.as_str()) });
+        let bottom = s.footer("Type to find · ↑↓ scroll · Backspace back");
+        let h = s.line_height(GlyphStyle::Regular) + 5;
         let rows = (((bottom - top) / h).max(1)) as usize;
-        self.core.rows = rows;
-        let labels = NetApp::port_labels();
-        let range = self.core.port_list.visible_range(labels.len(), rows);
-        let mut y = top;
-        for i in range {
-            let marker = if i == self.core.port_list.selected { ">" } else { " " };
-            self.screen.text_in(
-                Point::new(MARGIN, y),
-                Point::new(self.screen.size().x - MARGIN, y + h),
-                GlyphStyle::Monospace,
-                &format!("{marker}{}", labels[i]),
-            );
-            y += h;
+        let right = s.size().x - MARGIN;
+        if found.is_empty() {
+            s.para(top + 10, bottom, GlyphStyle::Regular, "Not in this list. Any program may use any port; these are the usual ones.");
         }
+        for (row, i) in self.core.port_list.visible_range(found.len(), rows).enumerate() {
+            let (p, y) = (found[i], top + row as isize * h);
+            let number = p.port.to_string();
+            // Numbers set to the right, so the digits line up.
+            let x = MARGIN + 8 + (5 - number.len() as isize) * 8;
+            s.text_in(Point::new(x, y + 2), Point::new(MARGIN + 60, y + h - 2), GlyphStyle::Monospace, &number);
+            s.text_in(Point::new(MARGIN + 68, y + 2), Point::new(right - 64, y + h - 2), GlyphStyle::Regular, p.service);
+            s.text_in(Point::new(right - 60, y + 3), Point::new(right - 4, y + h - 2), GlyphStyle::Small, p.protocol);
+            if i == self.core.port_list.selected {
+                s.frame(Point::new(MARGIN - 4, y), Point::new(right + 3, y + h - 1), 1);
+            }
+        }
+        self.core.rows = rows;
     }
 }

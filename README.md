@@ -4,13 +4,13 @@ A subnet calculator, a port reference and a small, rate-limited TCP connect chec
 
 **This is not a network scanner.** The app is still named `netscan` for continuity; the earlier versions "scanned" by printing six invented hosts for any subnet, which is gone. What it does now is only what the Xous network stack gives an app: ordinary TCP connections and DNS lookups. It cannot ping, ARP, send raw packets, sweep an address range or fingerprint anything, and it does none of those.
 
-Version 0.2. Not yet run on Renode or hardware: `capture.py` is written but unrun, and there are no screenshots yet. The connect check relies on `std::net::TcpStream::connect_timeout` through the Xous network stack; it is tested here against a real loopback listener and a fake network, not on a device with Wi-Fi.
+Version 0.3. Not tested on a real device; it was run on Xous in an emulator, which has no network. The connect check relies on `std::net::TcpStream::connect_timeout` through the Xous network stack; it is tested here against a real loopback listener and a fake network, not on a device with Wi-Fi.
 
 ## What it does
 
 1. **Check TCP ports on a host.** You type one host (an IPv4 address or a host name) and up to 16 ports. A confirmation screen says exactly what will happen. Only when you press Enter there does it try one TCP connection per port.
-2. **Subnet calculator.** `a.b.c.d/n` gives mask, wildcard, network, broadcast, host count, first and last host, class and address type (private, loopback, link-local, CGNAT, documentation, multicast, public ...). `/0`, `/31` (RFC 3021) and `/32` are handled. Leading zeros (`010.1.1.1`) are rejected. Without `/n` the classful default is used and flagged.
-3. **Port reference.** 29 common ports with protocol and service.
+2. **Subnet calculator.** `a.b.c.d/n` gives mask, wildcard, network, broadcast, host count, first and last host, class and address type (private, loopback, link-local, CGNAT, documentation, multicast, public ...). `/0`, `/31` (RFC 3021) and `/32` are handled. The 32 bits of the address are drawn, network in black and host in white, and Left and Right move the line between them. Leading zeros (`010.1.1.1`) are rejected. Without `/n` the classful default is used and flagged.
+3. **Port reference.** 29 common ports with protocol and service. Type a number or a name to narrow the list.
 
 ## The connect check, precisely
 
@@ -36,8 +36,9 @@ The `∴` menu key belongs to the OS and is not used. Backspace or F4 goes back 
 | Confirm | **Enter starts the check**; Backspace, F4 or Left cancel |
 | Running | Backspace or F4 cancel |
 | Results | Up/Down; F1 or Right check again (back to Confirm) |
-| Subnet | digits, `.`, `/`; Enter calculate; F3 clear |
-| Port reference | Up/Down scroll |
+| Subnet | digits, `.`, `/`; Enter calculate (an example on an empty field); F3 clear |
+| Subnet result | Left/Right a shorter / longer prefix; Backspace or Enter back |
+| Port reference | type to find; Up/Down scroll; Backspace delete, then back |
 
 ## Storage
 
@@ -49,7 +50,7 @@ Ping (ICMP), ARP, raw sockets, UDP probes, IPv6, address-range scans, banner gra
 
 ## Layout
 
-- `core/` (`netscan-core`): `ip.rs` (subnet maths, address kinds), `ports.rs` (table, port-list parsing), `check.rs` (targets, the rate-limited runner behind a `Connector` trait, the `std` connector), `app.rs` (screen state). No Xous dependencies; 37 host tests, including a real loopback connect.
+- `core/` (`netscan-core`): `ip.rs` (subnet maths, address kinds), `ports.rs` (table, port-list parsing), `check.rs` (targets, the rate-limited runner behind a `Connector` trait, the `std` connector), `app.rs` (screen state). No Xous dependencies; 39 host tests, including a real loopback connect.
 - `src/`: Xous shell on `precursor-appkit`; `net.rs` is the worker thread.
 - `manifest-fragment.json`: the `netscan` entry. `capture.py`: Renode sequence (unrun; it stops at the confirmation screen and never starts a check).
 
