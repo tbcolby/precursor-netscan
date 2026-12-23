@@ -99,14 +99,14 @@ impl App {
         self.screen.clear();
         match self.core.screen {
             View::Home => self.draw_home(),
-            View::HostInput => self.draw_input("Host", "IPv4 address or host name:", &self.core.host.display_with_cursor('|'), "⏎ next · F3 clear · ⌫ back"),
+            View::HostInput => self.draw_input("Host", "IPv4 address or host name:", &self.core.host.display_with_cursor('|'), "⏎ next · F3 clear · Backspace back"),
             View::PortsInput => {
                 let host = self.core.host.as_str().to_string();
                 self.draw_input(
                     &format!("Ports on {host}"),
                     "Ports (like 22,80,8000-8003; up to 16):",
                     &self.core.ports.display_with_cursor('|'),
-                    "⏎ review · F1 22,80,443 · F3 clear · ⌫ back",
+                    "⏎ review · F1 22,80,443 · F3 clear · Backspace back",
                 );
             }
             View::Confirm => self.draw_confirm(),
@@ -116,7 +116,7 @@ impl App {
                 "Subnet calculator",
                 "a.b.c.d/n (or just an address):",
                 &self.core.subnet.display_with_cursor('|'),
-                "⏎ calculate · F3 clear · ⌫ back",
+                "⏎ calculate · F3 clear · Backspace back",
             ),
             View::SubnetResult => self.draw_subnet(),
             View::PortRef => self.draw_ports(),
@@ -126,7 +126,7 @@ impl App {
 
     fn draw_home(&self) {
         let top = self.screen.header("Net Check");
-        let bottom = self.screen.footer("↑↓ · ⏎ open · ⌫ quit");
+        let bottom = self.screen.footer("↑↓ · ⏎ open · Backspace quit");
         let items: Vec<&str> = HOME_ITEMS.to_vec();
         self.screen.list(top, bottom - 70, &items, &self.core.home);
         self.screen.para(
@@ -149,7 +149,7 @@ impl App {
 
     fn draw_confirm(&self) {
         let top = self.screen.header("Confirm check");
-        let bottom = self.screen.footer("⏎ START · ⌫ cancel");
+        let bottom = self.screen.footer("⏎ START · Backspace cancel");
         let mut y = top;
         for (i, line) in self.core.confirm_lines().iter().enumerate() {
             let style = if i == 0 { GlyphStyle::Bold } else { GlyphStyle::Regular };
@@ -159,7 +159,7 @@ impl App {
 
     fn draw_running(&self) {
         let top = self.screen.header("Checking…");
-        let bottom = self.screen.footer("⌫ cancel");
+        let bottom = self.screen.footer("Backspace cancel");
         let Some(plan) = &self.core.plan else { return };
         let mut y = self.screen.para(top, bottom, GlyphStyle::Bold, &plan.target.to_string());
         if let Some(ip) = self.core.resolved {
@@ -176,11 +176,17 @@ impl App {
 
     fn draw_results(&mut self) {
         let top = self.screen.header(if self.core.cancelled { "Cancelled" } else { "Results" });
-        let mut bottom = self.screen.footer("↑↓ · F1 check again · ⌫ done");
+        let mut bottom = self.screen.footer("↑↓ · F1 check again · Backspace done");
         let h = self.screen.line_height(GlyphStyle::Small);
         let mut note = self.core.summary();
         if self.core.cancelled {
             note += &format!(" ({} not tried)", self.core.not_tried());
+        }
+        let legend = self.core.legend();
+        if !legend.is_empty() {
+            let legend_h = legend.lines().count() as isize * h;
+            self.screen.para(bottom - legend_h, bottom, GlyphStyle::Small, &legend);
+            bottom -= legend_h + 4;
         }
         bottom -= 2 * h + 4;
         self.screen.text_in(Point::new(MARGIN, bottom + 2), Point::new(self.screen.size().x - MARGIN, bottom + 2 + h), GlyphStyle::Small, &note);
@@ -199,7 +205,7 @@ impl App {
 
     fn draw_subnet(&self) {
         let top = self.screen.header("Subnet");
-        self.screen.footer("⌫ back");
+        self.screen.footer("Backspace back");
         let mut y = top;
         for line in self.core.subnet_lines() {
             y = self.text(y, GlyphStyle::Monospace, &line);
@@ -208,7 +214,7 @@ impl App {
 
     fn draw_ports(&mut self) {
         let top = self.screen.header("Ports");
-        let bottom = self.screen.footer("↑↓ scroll · ⌫ back");
+        let bottom = self.screen.footer("↑↓ scroll · Backspace back");
         let h = self.screen.line_height(GlyphStyle::Monospace) + 2;
         let rows = (((bottom - top) / h).max(1)) as usize;
         self.core.rows = rows;
@@ -216,7 +222,7 @@ impl App {
         let range = self.core.port_list.visible_range(labels.len(), rows);
         let mut y = top;
         for i in range {
-            let marker = if i == self.core.port_list.selected { "▸" } else { " " };
+            let marker = if i == self.core.port_list.selected { ">" } else { " " };
             self.screen.text_in(
                 Point::new(MARGIN, y),
                 Point::new(self.screen.size().x - MARGIN, y + h),

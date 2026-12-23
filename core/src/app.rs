@@ -365,6 +365,22 @@ impl NetApp {
         s
     }
 
+    /// What the results mean, for the kinds that are there.
+    pub fn legend(&self) -> String {
+        let has = |s: Status| self.results.iter().any(|r| r.status == s);
+        let mut v = Vec::new();
+        if has(Status::Closed) {
+            v.push("closed: the host answered, nothing listens there.");
+        }
+        if has(Status::NoReply) {
+            v.push("no reply: filtered, or the host is off or slow.");
+        }
+        if has(Status::Unreachable) {
+            v.push("unreachable: no route. Is Wi-Fi connected?");
+        }
+        v.join("\n")
+    }
+
     /// How many ports were planned but not tried (after a cancel).
     pub fn not_tried(&self) -> usize { self.plan.as_ref().map(|p| p.ports.len().saturating_sub(self.results.len())).unwrap_or(0) }
 
@@ -375,15 +391,15 @@ impl NetApp {
     pub fn subnet_lines(&self) -> Vec<String> {
         let Some((i, defaulted)) = &self.subnet_info else { return Vec::new() };
         let mut v = vec![
-            format!("Address  {}/{}{}", i.address, i.prefix, if *defaulted { " (classful default)" } else { "" }),
-            format!("Mask     {}", i.mask),
-            format!("Wildcard {}", i.wildcard),
-            format!("Network  {}", i.network),
+            format!("Address   {}/{}{}", i.address, i.prefix, if *defaulted { " (classful default)" } else { "" }),
+            format!("Mask      {}", i.mask),
+            format!("Wildcard  {}", i.wildcard),
+            format!("Network   {}", i.network),
             format!("Broadcast {}", i.broadcast),
-            format!("Hosts    {}", i.host_count),
-            format!("First    {}", i.first_host),
-            format!("Last     {}", i.last_host),
-            format!("Class {}  {}", i.class, i.kind.name()),
+            format!("Hosts     {}", i.host_count),
+            format!("First     {}", i.first_host),
+            format!("Last      {}", i.last_host),
+            format!("Class {}   {}", i.class, i.kind.name()),
         ];
         if i.prefix == 31 {
             v.push("/31: both addresses are hosts (RFC 3021)".into());

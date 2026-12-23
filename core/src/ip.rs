@@ -16,6 +16,8 @@ pub enum AddrKind {
     SharedSpace,
     /// 192.0.2/24, 198.51.100/24, 203.0.113/24
     Documentation,
+    /// 192.0.0/24 (IETF protocols), 198.18/15 (benchmarking): never on the internet
+    Special,
     Multicast,
     /// 255.255.255.255
     Broadcast,
@@ -33,6 +35,7 @@ impl AddrKind {
             AddrKind::LinkLocal => "link-local",
             AddrKind::SharedSpace => "shared space (CGNAT)",
             AddrKind::Documentation => "documentation range",
+            AddrKind::Special => "special use, not public",
             AddrKind::Multicast => "multicast",
             AddrKind::Broadcast => "broadcast",
             AddrKind::Reserved => "reserved (class E)",
@@ -60,6 +63,8 @@ pub fn classify(ip: Ipv4Addr) -> AddrKind {
         AddrKind::SharedSpace
     } else if ip.is_documentation() {
         AddrKind::Documentation
+    } else if o[..3] == [192, 0, 0] || (o[0] == 198 && o[1] & 0xFE == 18) {
+        AddrKind::Special
     } else if ip.is_multicast() {
         AddrKind::Multicast
     } else if ip.is_broadcast() {

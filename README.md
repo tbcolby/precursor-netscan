@@ -49,7 +49,7 @@ Ping (ICMP), ARP, raw sockets, UDP probes, IPv6, address-range scans, banner gra
 
 ## Layout
 
-- `core/` (`netscan-core`): `ip.rs` (subnet maths, address kinds), `ports.rs` (table, port-list parsing), `check.rs` (targets, the rate-limited runner behind a `Connector` trait, the `std` connector), `app.rs` (screen state). No Xous dependencies; 34 host tests, including a real loopback connect.
+- `core/` (`netscan-core`): `ip.rs` (subnet maths, address kinds), `ports.rs` (table, port-list parsing), `check.rs` (targets, the rate-limited runner behind a `Connector` trait, the `std` connector), `app.rs` (screen state). No Xous dependencies; 37 host tests, including a real loopback connect.
 - `src/`: Xous shell on `precursor-appkit`; `net.rs` is the worker thread.
 - `manifest-fragment.json`: the `netscan` entry. `capture.py`: Renode sequence (unrun; it stops at the confirmation screen and never starts a check).
 

@@ -573,10 +573,10 @@ fn subnet_screen() {
     app.on_key(Key::Enter);
     assert_eq!(app.screen, Screen::SubnetResult);
     let l = app.subnet_lines().join("\n");
-    assert!(l.contains("Network  10.0.0.4"));
+    assert!(l.contains("Network   10.0.0.4"));
     assert!(l.contains("Broadcast 10.0.0.7"));
-    assert!(l.contains("Hosts    2"));
-    assert!(l.contains("Wildcard 0.0.0.3"));
+    assert!(l.contains("Hosts     2"));
+    assert!(l.contains("Wildcard  0.0.0.3"));
     app.on_key(Key::Backspace);
     assert_eq!(app.screen, Screen::SubnetInput);
     app.subnet.clear();
@@ -640,4 +640,36 @@ fn host_input_is_limited_and_printable() {
     assert!(app.host.is_empty());
     app.on_key(Key::Char('é'));
     assert!(app.host.is_empty());
+}
+
+#[test]
+fn special_ranges_are_not_called_public() {
+    for (ip, kind) in [
+        ("192.0.0.1", AddrKind::Special),
+        ("198.18.0.1", AddrKind::Special),
+        ("198.19.255.255", AddrKind::Special),
+        ("198.17.255.255", AddrKind::Public),
+        ("198.20.0.0", AddrKind::Public),
+        ("192.0.1.0", AddrKind::Public),
+    ] {
+        assert_eq!(classify(parse_ip(ip).unwrap()), kind, "{ip}");
+    }
+}
+
+#[test]
+fn subnet_values_line_up() {
+    let mut a = NetApp::new();
+    a.subnet_info = Some((subnet_calc(parse_ip("10.1.2.3").unwrap(), 22), false));
+    let lines = a.subnet_lines();
+    assert!(lines.iter().all(|l| l.as_bytes()[9] == b' ' && l.as_bytes()[10] != b' '), "{lines:?}");
+}
+
+#[test]
+fn legend_explains_only_what_is_shown() {
+    let mut a = NetApp::new();
+    assert_eq!(a.legend(), "");
+    a.results.push(PortResult { port: 22, status: Status::Open });
+    assert_eq!(a.legend(), "");
+    a.results.push(PortResult { port: 80, status: Status::Closed });
+    assert!(a.legend().starts_with("closed:") && !a.legend().contains("no reply"));
 }
